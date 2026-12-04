@@ -3,7 +3,9 @@
  * Plugin Name: FAQzin
  * Plugin URI: https://vizuh.com
  * Description: Professional FAQ Manager with Schema, HTML5 Accordion, Divi & Elementor Ready, and a headless mode for WPGraphQL sites
- * Version: 2.1.1
+ * Version: 2.1.2
+ * Requires at least: 5.8
+ * Requires PHP: 7.4
  * Author: Vizuh
  * Author URI: https://vizuh.com
  * License: GPLv2 or later
@@ -16,7 +18,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('FAQZIN_VERSION', '2.1.1');
+define('FAQZIN_VERSION', '2.1.2');
 define('FAQZIN_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('FAQZIN_PLUGIN_URL', plugin_dir_url(__FILE__));
 
@@ -59,19 +61,32 @@ class FAQzin_Manager {
     }
     
     public function enqueue_assets() {
-        // Conditional loading
         global $post;
+        // Pages whose content holds the shortcode get the assets in <head>. The shortcode also
+        // calls faqzin_enqueue_assets() itself, for widgets and page-builder templates, which
+        // WordPress then prints in the footer.
         if (is_a($post, 'WP_Post') && has_shortcode($post->post_content, 'faqzin')) {
-            
-            wp_enqueue_style('faqzin-styles', FAQZIN_PLUGIN_URL . 'assets/faqzin.css', array(), FAQZIN_VERSION);
-            wp_enqueue_script('faqzin-accordion', FAQZIN_PLUGIN_URL . 'assets/faqzin.js', array('jquery'), FAQZIN_VERSION, true);
-            
-            // Custom CSS inline
-            $custom_css = get_option('faqzin_custom_css', '');
-            if (!empty($custom_css)) {
-                wp_add_inline_style('faqzin-styles', $custom_css);
-            }
+            faqzin_enqueue_assets();
         }
+    }
+}
+
+/**
+ * Loads the FAQ list styles, the accordion script and the Custom CSS from Settings, once.
+ */
+function faqzin_enqueue_assets() {
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+
+    wp_enqueue_style('faqzin-styles', FAQZIN_PLUGIN_URL . 'assets/faqzin.css', array(), FAQZIN_VERSION);
+    wp_enqueue_script('faqzin-accordion', FAQZIN_PLUGIN_URL . 'assets/faqzin.js', array('jquery'), FAQZIN_VERSION, true);
+
+    $custom_css = get_option('faqzin_custom_css', '');
+    if (!empty($custom_css)) {
+        wp_add_inline_style('faqzin-styles', wp_strip_all_tags($custom_css));
     }
 }
 
