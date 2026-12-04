@@ -9,6 +9,11 @@ if (!defined('ABSPATH')) {
 
 class FAQzin_CPT {
     
+    /**
+     * Screen hook of the Re-Order page, set when the page is added.
+     */
+    private $reorder_hook = '';
+    
     public function __construct() {
         add_action('init', array($this, 'register_post_type'));
         add_action('init', array($this, 'register_taxonomy'));
@@ -25,9 +30,6 @@ class FAQzin_CPT {
         add_filter('the_modified_date', array($this, 'remove_date'));
         add_filter('get_the_modified_date', array($this, 'remove_date'));
         
-        // DISABLE Page Speed Boost on FAQ pages
-        add_action('template_redirect', array($this, 'disable_page_speed_boost'));
-        
         // EXCLUDE FAQ assets from ALL optimizers
         add_filter('psb_css_files_to_exclude', array($this, 'exclude_faq_assets_from_psb'));
         add_filter('psb_js_files_to_exclude', array($this, 'exclude_faq_assets_from_psb'));
@@ -42,9 +44,9 @@ class FAQzin_CPT {
         add_filter('style_loader_tag', array($this, 'add_no_optimize_to_css'), 10, 2);
         add_filter('script_loader_tag', array($this, 'add_no_optimize_to_js'), 10, 2);
         
-        // Add inline CSS in body_class
+        // Body class and single-page styles (late priority, so they load after the theme's)
         add_filter('body_class', array($this, 'add_faq_body_class'));
-        add_action('wp_footer', array($this, 'add_inline_css_footer'), 9999);
+        add_action('wp_enqueue_scripts', array($this, 'enqueue_single_styles'), 99);
         
         // Add H1 title with inline styles
         add_filter('the_content', array($this, 'add_faq_title_to_content'), 1);
@@ -61,6 +63,7 @@ class FAQzin_CPT {
         
         // Add Re-Order submenu page
         add_action('admin_menu', array($this, 'add_reorder_submenu'));
+        add_action('admin_enqueue_scripts', array($this, 'enqueue_reorder_scripts'));
     }
     
     /**
@@ -142,26 +145,6 @@ class FAQzin_CPT {
     }
     
     /**
-     * DISABLE Page Speed Boost on FAQ pages
-     */
-    public function disable_page_speed_boost() {
-        if (is_singular('faq')) {
-            // Disable Page Speed Boost
-            add_filter('psb_active', '__return_false');
-            add_filter('psb_minify_html', '__return_false');
-            add_filter('psb_minify_css', '__return_false');
-            add_filter('psb_minify_js', '__return_false');
-            add_filter('psb_defer_css', '__return_false');
-            add_filter('psb_defer_js', '__return_false');
-            
-            // Also disable other optimizers just in case
-            add_filter('autoptimize_filter_noptimize', '__return_true');
-            add_filter('rocket_override_donotcachepage', '__return_true');
-            add_filter('litespeed_disable_all', '__return_true');
-        }
-    }
-    
-    /**
      * Add FAQ body class
      */
     public function add_faq_body_class($classes) {
@@ -172,49 +155,13 @@ class FAQzin_CPT {
     }
     
     /**
-     * Add inline CSS in footer (last resort)
+     * Single FAQ page styles: hide the theme's author, date and title (the plugin prints its own).
      */
-    public function add_inline_css_footer() {
-        if (!is_singular('faq')) {
+    public function enqueue_single_styles() {
+        if (!is_singular('faq') || faqzin_is_headless()) {
             return;
         }
-        ?>
-<style>
-.single-faq .entry-meta,
-.single-faq .post-meta,
-.single-faq .entry-footer,
-.single-faq .posted-on,
-.single-faq .byline,
-.single-faq .author,
-.single-faq .vcard,
-.single-faq .updated,
-.single-faq time,
-.single-faq .entry-date,
-.single-faq .published,
-body.single-faq .entry-meta,
-body.single-faq .byline,
-body.single-faq time,
-body.single-faq .posted-on,
-body.single-faq .author,
-article.faq .entry-meta,
-article.faq .byline,
-article.faq time,
-article.post-type-faq .entry-meta,
-article.post-type-faq .byline,
-article.post-type-faq time{display:none!important;visibility:hidden!important;opacity:0!important;height:0!important;width:0!important;margin:0!important;padding:0!important;overflow:hidden!important;position:absolute!important;left:-9999px!important}
-.single-faq .entry-title,
-body.single-faq .entry-title,
-article.faq .entry-title,
-article.post-type-faq .entry-title{display:none!important}
-.faqzin-single-title{font-size:32px;font-weight:700;line-height:1.3;margin:0 0 30px 0;padding:0;color:#333}
-.single-faq .entry-content,
-.single-faq article,
-body.single-faq .entry-content,
-body.single-faq article{padding-top:40px!important;padding-bottom:60px!important}
-.single-faq main,
-body.single-faq main{padding-top:40px;padding-bottom:60px}
-</style>
-        <?php
+        wp_enqueue_style('faqzin-single', FAQZIN_PLUGIN_URL . 'assets/faqzin-single.css', array(), FAQZIN_VERSION);
     }
     
     /**
@@ -240,7 +187,7 @@ body.single-faq main{padding-top:40px;padding-bottom:60px}
      * Add Re-Order submenu page
      */
     public function add_reorder_submenu() {
-        $hook = add_submenu_page(
+        $this->reorder_hook = add_submenu_page(
             'edit.php?post_type=faq',
             __('Re-Order FAQs', 'faqzin'),
             __('Re-Order', 'faqzin'),
@@ -248,15 +195,70 @@ body.single-faq main{padding-top:40px;padding-bottom:60px}
             'faqzin-reorder',
             array($this, 'render_reorder_page')
         );
-        
-        add_action('admin_print_scripts-' . $hook, array($this, 'enqueue_reorder_scripts'));
+
     }
     
     /**
      * Enqueue scripts for Re-Order page
      */
-    public function enqueue_reorder_scripts() {
+    public function enqueue_reorder_scripts($hook) {
+        if (!$this->reorder_hook || $hook !== $this->reorder_hook) {
+            return;
+        }
         wp_enqueue_script('jquery-ui-sortable');
+        wp_add_inline_script('jquery-ui-sortable', "
+        jQuery(document).ready(function($) {
+            $('#faqzin-sortable').sortable({
+                placeholder: 'faqzin-placeholder',
+                cursor: 'move',
+                opacity: 0.8,
+                tolerance: 'pointer',
+                start: function(e, ui) {
+                    ui.placeholder.height(ui.item.height());
+                },
+                stop: function(e, ui) {
+                    $('#faqzin-sortable li').each(function(index) {
+                        $(this).find('.order-number').text(index);
+                    });
+                }
+            });
+            
+            $('#faqzin-sortable li').hover(
+                function() {
+                    $(this).css({
+                        'background': '#f6f7f7',
+                        'border-color': '#2271b1',
+                        'box-shadow': '0 2px 8px rgba(0,0,0,0.1)'
+                    });
+                },
+                function() {
+                    if (!$(this).hasClass('ui-sortable-helper')) {
+                        $(this).css({
+                            'background': '#fff',
+                            'border-color': '#ddd',
+                            'box-shadow': 'none'
+                        });
+                    }
+                }
+            );
+        });
+        ");
+        
+        wp_register_style('faqzin-admin', false, array(), FAQZIN_VERSION);
+        wp_enqueue_style('faqzin-admin');
+        wp_add_inline_style('faqzin-admin', "
+        .faqzin-placeholder {
+            background: #fff3cd !important;
+            border: 2px dashed #ffc107 !important;
+            height: 60px !important;
+            visibility: visible !important;
+            border-radius: 4px;
+        }
+        #faqzin-sortable li.ui-sortable-helper {
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3) !important;
+            border-color: #2271b1 !important;
+        }
+        ");
     }
     
     /**
@@ -267,10 +269,12 @@ body.single-faq main{padding-top:40px;padding-bottom:60px}
             if (isset($_POST['faq_order']) && is_array($_POST['faq_order'])) {
                 $order = 0;
                 foreach (array_map('absint', wp_unslash($_POST['faq_order'])) as $faq_id) {
-                    wp_update_post(array(
-                        'ID' => intval($faq_id),
-                        'menu_order' => $order
-                    ));
+                    if ('faq' === get_post_type($faq_id) && current_user_can('edit_post', $faq_id)) {
+                        wp_update_post(array(
+                            'ID' => $faq_id,
+                            'menu_order' => $order
+                        ));
+                    }
                     $order++;
                 }
                 echo '<div class="notice notice-success is-dismissible"><p><strong>' . esc_html__('Order saved successfully!', 'faqzin') . '</strong></p></div>';
@@ -337,58 +341,7 @@ body.single-faq main{padding-top:40px;padding-bottom:60px}
                 </p>
             </form>
         </div>
-        
-        <script type="text/javascript">
-        jQuery(document).ready(function($) {
-            $('#faqzin-sortable').sortable({
-                placeholder: 'faqzin-placeholder',
-                cursor: 'move',
-                opacity: 0.8,
-                tolerance: 'pointer',
-                start: function(e, ui) {
-                    ui.placeholder.height(ui.item.height());
-                },
-                stop: function(e, ui) {
-                    $('#faqzin-sortable li').each(function(index) {
-                        $(this).find('.order-number').text(index);
-                    });
-                }
-            });
-            
-            $('#faqzin-sortable li').hover(
-                function() {
-                    $(this).css({
-                        'background': '#f6f7f7',
-                        'border-color': '#2271b1',
-                        'box-shadow': '0 2px 8px rgba(0,0,0,0.1)'
-                    });
-                },
-                function() {
-                    if (!$(this).hasClass('ui-sortable-helper')) {
-                        $(this).css({
-                            'background': '#fff',
-                            'border-color': '#ddd',
-                            'box-shadow': 'none'
-                        });
-                    }
-                }
-            );
-        });
-        </script>
-        
-        <style type="text/css">
-        .faqzin-placeholder {
-            background: #fff3cd !important;
-            border: 2px dashed #ffc107 !important;
-            height: 60px !important;
-            visibility: visible !important;
-            border-radius: 4px;
-        }
-        #faqzin-sortable li.ui-sortable-helper {
-            box-shadow: 0 5px 15px rgba(0,0,0,0.3) !important;
-            border-color: #2271b1 !important;
-        }
-        </style>
+
         <?php
     }
     
@@ -401,6 +354,10 @@ body.single-faq main{padding-top:40px;padding-bottom:60px}
         if ($hook === 'edit.php' && $post_type === 'faq') {
             wp_enqueue_script('jquery-ui-sortable');
             
+            wp_add_inline_script('jquery-ui-sortable', 'var faqzinSort = ' . wp_json_encode(array(
+                'nonce'   => wp_create_nonce('faqzin_sort_nonce'),
+                'message' => __('Order saved successfully!', 'faqzin'),
+            )) . ';');
             wp_add_inline_script('jquery-ui-sortable', "
                 jQuery(document).ready(function($) {
                     var fixHelper = function(e, ui) {
@@ -435,12 +392,14 @@ body.single-faq main{padding-top:40px;padding-bottom:60px}
                                 data: {
                                     action: 'faqzin_update_order',
                                     order: order,
-                                    nonce: '" . wp_create_nonce('faqzin_sort_nonce') . "'
+                                    nonce: faqzinSort.nonce
                                 },
                                 success: function(response) {
                                     if (response.success) {
                                         if ($('.faqzin-notice').length === 0) {
-                                            $('#wpbody-content .wrap h1').after('<div class=\"notice notice-success is-dismissible faqzin-notice\"><p><strong>Order saved successfully!</strong></p></div>');
+                                            var notice = $('<div class=\"notice notice-success is-dismissible faqzin-notice\"><p><strong></strong></p></div>');
+                                            notice.find('strong').text(faqzinSort.message);
+                                            $('#wpbody-content .wrap h1').after(notice);
                                             setTimeout(function() {
                                                 $('.faqzin-notice').fadeOut();
                                             }, 3000);
@@ -486,24 +445,27 @@ body.single-faq main{padding-top:40px;padding-bottom:60px}
         check_ajax_referer('faqzin_sort_nonce', 'nonce');
         
         if (!current_user_can('edit_posts')) {
-            wp_send_json_error('Permission denied');
+            wp_send_json_error('Permission denied', 403);
         }
         
         if (!isset($_POST['order'])) {
-            wp_send_json_error('Invalid data');
+            wp_send_json_error('Invalid data', 400);
         }
         parse_str(sanitize_text_field(wp_unslash($_POST['order'])), $data);
         
-        if (!is_array($data)) {
-            wp_send_json_error('Invalid data');
+        if (!isset($data['post']) || !is_array($data['post'])) {
+            wp_send_json_error('Invalid data', 400);
         }
         
         $order = 0;
-        foreach ($data['post'] as $post_id) {
-            wp_update_post(array(
-                'ID' => intval($post_id),
-                'menu_order' => $order
-            ));
+        foreach (array_map('absint', $data['post']) as $post_id) {
+            // Only FAQs, and only those this user may edit; the position still counts.
+            if ('faq' === get_post_type($post_id) && current_user_can('edit_post', $post_id)) {
+                wp_update_post(array(
+                    'ID' => $post_id,
+                    'menu_order' => $order
+                ));
+            }
             $order++;
         }
         
@@ -705,11 +667,11 @@ body.single-faq main{padding-top:40px;padding-bottom:60px}
             ),
         );
         
-        echo "\n<!-- FAQzin - Single FAQ Schema -->\n";
-        echo '<script type="application/ld+json">';
-        echo wp_json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
-        echo '</script>';
-        echo "\n<!-- /FAQzin Schema -->\n";
+        // JSON_HEX_TAG writes < and > as \u003C and \u003E, so no title can close the script tag.
+        wp_print_inline_script_tag(
+            wp_json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_PRETTY_PRINT),
+            array('type' => 'application/ld+json')
+        );
     }
 }
 

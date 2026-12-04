@@ -3,7 +3,7 @@ Contributors: pauloreducino, hfdutra, atroci
 Tags: faq, accordion, schema, elementor, divi
 Requires at least: 5.8
 Tested up to: 7.1
-Stable tag: 2.1.1
+Stable tag: 2.1.2
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
@@ -55,6 +55,13 @@ Yes. Install WPGraphQL and tick **FAQs > Settings > Headless mode**. The other s
 3.  Settings Page
 
 == Changelog ==
+
+= 2.1.2 =
+*   Change: FAQ list, single FAQ page and Re-Order screen styles and scripts now load through WordPress (`wp_enqueue_style` / `wp_enqueue_script`) instead of being printed inline.
+*   Change: FAQzin no longer switches off Page Speed Boost, Autoptimize, WP Rocket or LiteSpeed on FAQ pages; it only keeps its own files out of their minifying.
+*   Fix: re-ordering only changes FAQs the current user may edit; malformed re-order requests no longer raise PHP warnings.
+*   Fix: FAQ schema escapes `<` and `>`, so no question text can end the schema script tag.
+*   New: deleting the plugin removes its settings (FAQs and categories are kept).
 
 = 2.1.1 =
 *   Fix: all admin and shortcode output escaped; Re-Order inputs sanitised (WordPress.org Plugin Check).

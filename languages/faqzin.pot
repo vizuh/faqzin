@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: FAQzin 2.0.0\n"
+"Project-Id-Version: FAQzin 2.1.2\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2023-10-27 12:00+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
